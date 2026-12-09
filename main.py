@@ -40,6 +40,12 @@ history = {}
 peak_multiple = {}
 #: mints the bot has already bought (or tried to): never bought twice
 bought = set()
+#: mint -> batch seq at which the position was first seen held
+first_seen_seq = {}
+#: a momentum position that has gone nowhere for this many batches is
+#: exited so the slot and the cash can work on a fresher coin
+STALE_BATCHES = 600
+STALE_MAX_MULTIPLE = 1.10
 
 
 def price_of(curve):
@@ -78,10 +84,15 @@ def manage_positions(state, orders, budget):
         multiple = value / holding.cost_lamports
         peak = max(peak_multiple.get(mint, multiple), multiple)
         peak_multiple[mint] = peak
+        seen_at = first_seen_seq.setdefault(mint, state.seq)
+        stale = (
+            state.seq - seen_at > STALE_BATCHES and multiple < STALE_MAX_MULTIPLE
+        )
         exit_now = (
             multiple >= TAKE_PROFIT
             or multiple <= STOP_LOSS
             or (peak >= TRAIL_ARM and multiple <= TRAIL_DROP * peak)
+            or stale
         )
         if exit_now:
             orders.append(sell_order(mint, holding))
